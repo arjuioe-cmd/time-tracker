@@ -1,0 +1,167 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Team Time Tracker</title>
+<script src="https://p.trellocdn.com/power-up.min.js"></script>
+<style>
+  body{font-family:sans-serif;font-size:14px;margin:16px;color:#172b4d;background:#fff}
+  table{border-collapse:collapse;width:100%;margin-bottom:20px}
+  td,th{border:1px solid #ccc;padding:6px;text-align:left}
+  input{width:100%;box-sizing:border-box;margin:4px 0 10px;padding:6px}
+</style>
+</head>
+<body>
+<div id="page"></div>
+<script>
+function api(t, body) {
+  return t.get('board', 'shared', 'config').then(function (c) {
+    if (!c) throw new Error('Open "Tracker settings" first');
+    body.password = c.password;
+    return fetch(c.url, { method: 'POST', body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (d.error) throw new Error(d.error); return d; });
+  });
+}
+
+// Removes this member's running mark from a card.
+function unmark(t, cardId, memberId) {
+  return t.get(cardId, 'shared', 'run').then(function (run) {
+    run = run || {};
+    delete run[memberId];
+    return t.set(cardId, 'shared', 'run', run);
+  }).catch(function () {});
+}
+
+function toggle(t) {
+  return Promise.all([
+    t.member('id', 'fullName'), t.card('id', 'name'), t.list('name'), t.board('name'),
+    t.get('board', 'private', 'mine')
+  ]).then(function (r) {
+    var me = r[0], card = r[1], mine = r[4];
+    var stopping = mine === card.id;
+    return api(t, {
+      action: stopping ? 'stop' : 'start',
+      memberId: me.id, worker: me.fullName,
+      cardId: card.id, card: card.name, list: r[2].name, board: r[3].name
+    }).then(function () {
+      return mine ? unmark(t, mine, me.id) : null;
+    }).then(function () {
+      if (stopping) return t.remove('board', 'private', 'mine');
+      return t.get('card', 'shared', 'run').then(function (run) {
+        run = run || {};
+        run[me.id] = me.fullName;
+        return t.set('card', 'shared', 'run', run);
+      }).then(function () { return t.set('board', 'private', 'mine', card.id); });
+    }).then(function () {
+      return t.alert({ message: stopping ? 'Timer off' : 'Timer started', duration: 4 });
+    });
+  }).catch(function (e) {
+    return t.alert({ message: 'Not saved: ' + e.message, duration: 10, display: 'error' });
+  });
+}
+
+function badge(t) {
+  return t.get('card', 'shared', 'run').then(function (run) {
+    var names = Object.keys(run || {}).map(function (id) { return run[id]; });
+    return names.length ? [{ text: '▶ ' + names.join(', '), color: 'green' }] : [];
+  });
+}
+
+function fmt(m) {
+  m = Math.round(m);
+  return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+}
+
+function addTable(box, title, head, rows) {
+  var h = document.createElement('h3');
+  h.textContent = title;
+  var table = document.createElement('table');
+  [head].concat(rows).forEach(function (row, i) {
+    var tr = table.insertRow();
+    row.forEach(function (v) {
+      var cell = document.createElement(i ? 'td' : 'th');
+      cell.textContent = v;
+      tr.appendChild(cell);
+    });
+  });
+  box.append(h, table);
+}
+
+function total(entries, keyOf, rowOf) {
+  var out = {};
+  entries.forEach(function (e) {
+    var k = keyOf(e);
+    out[k] = out[k] || { row: rowOf(e), minutes: 0 };
+    out[k].minutes += e.minutes;
+  });
+  return Object.keys(out).map(function (k) { return out[k].row.concat(fmt(out[k].minutes)); });
+}
+
+function showReport(t, box) {
+  box.textContent = 'Loading...';
+  api(t, { action: 'report' }).then(function (d) {
+    var list = d.entries;
+    box.textContent = '';
+    addTable(box, 'Running now', ['Worker', 'Card', 'Time'],
+      list.filter(function (e) { return e.running; })
+        .map(function (e) { return [e.worker, e.card, fmt(e.minutes)]; }));
+    addTable(box, 'By day and worker', ['Date', 'Worker', 'Total'],
+      total(list, function (e) { return e.date + e.memberId; }, function (e) { return [e.date, e.worker]; })
+        .sort().reverse());
+    addTable(box, 'By card and worker', ['Card', 'Worker', 'Total'],
+      total(list, function (e) { return e.cardId + e.memberId; }, function (e) { return [e.card, e.worker]; })
+        .sort());
+  }).catch(function (e) { box.textContent = 'Error: ' + e.message; });
+}
+
+function showSettings(t, box) {
+  box.innerHTML = 'Apps Script web app URL<input id="url">Password<input id="pw" type="password"><button id="save">Save</button><p id="msg"></p>';
+  t.get('board', 'shared', 'config').then(function (c) {
+    if (c) { box.querySelector('#url').value = c.url; box.querySelector('#pw').value = c.password; }
+  });
+  box.querySelector('#save').onclick = function () {
+    var url = box.querySelector('#url').value.trim();
+    var msg = box.querySelector('#msg');
+    if (url.indexOf('https://script.google.com/') !== 0) { msg.textContent = 'Paste the script.google.com web app URL'; return; }
+    t.set('board', 'shared', 'config', { url: url, password: box.querySelector('#pw').value })
+      .then(function () { return t.closePopup(); });
+  };
+}
+
+function openSettings(t) {
+  return t.popup({ title: 'Tracker settings', url: './index.html?view=settings', height: 230 });
+}
+
+var view = new URLSearchParams(location.search).get('view');
+if (view) {
+  var frame = window.TrelloPowerUp.iframe();
+  (view === 'report' ? showReport : showSettings)(frame, document.getElementById('page'));
+} else {
+  window.TrelloPowerUp.initialize({
+    'card-buttons': function (t) {
+      return Promise.all([t.card('id'), t.get('board', 'private', 'mine')]).then(function (r) {
+        return [{ text: r[1] === r[0].id ? 'Off timer' : 'Start timer', callback: toggle }];
+      });
+    },
+    'card-badges': badge,
+    'card-detail-badges': function (t) {
+      return badge(t).then(function (list) {
+        list.forEach(function (b) { b.title = 'Working now'; });
+        return list;
+      });
+    },
+    'board-buttons': function () {
+      return [
+        { text: 'Time report', callback: function (t) {
+          return t.modal({ title: 'Time report', url: t.signUrl('./index.html?view=report'), height: 600 });
+        } },
+        { text: 'Tracker settings', callback: openSettings }
+      ];
+    },
+    'show-settings': openSettings
+  });
+}
+</script>
+</body>
+</html>
