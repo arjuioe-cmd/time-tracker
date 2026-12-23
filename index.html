@@ -124,8 +124,11 @@ function showSettings(t, box) {
     var url = box.querySelector('#url').value.trim();
     var msg = box.querySelector('#msg');
     if (url.indexOf('https://script.google.com/') !== 0) { msg.textContent = 'Paste the script.google.com web app URL'; return; }
-    t.set('board', 'shared', 'config', { url: url, password: box.querySelector('#pw').value })
-      .then(function () { return t.closePopup(); });
+    msg.textContent = 'Saving...';
+    Promise.resolve().then(function () {
+      return t.set('board', 'shared', 'config', { url: url, password: box.querySelector('#pw').value });
+    }).then(function () { msg.textContent = 'Saved. You can close this box.'; })
+      .catch(function (e) { msg.textContent = 'Error: ' + (e && e.message || e); });
   };
 }
 
