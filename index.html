@@ -157,6 +157,16 @@ function openSettings(t) {
   return t.popup({ title: 'Tracker settings', url: './index.html?view=settings', height: 230 });
 }
 
+// Board button icons: white for dark headers, gray for light ones.
+function icons(shape) {
+  function svg(color) {
+    return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="' + color + '" stroke-width="2" stroke-linecap="round">' + shape + '</svg>');
+  }
+  return { dark: svg('#ffffff'), light: svg('#44546f') };
+}
+var REPORT_ICON = '<path d="M3 13V8M8 13V3M13 13V6"/>';
+var SETTINGS_ICON = '<path d="M2 5h12M2 11h12"/><circle cx="6" cy="5" r="2"/><circle cx="10" cy="11" r="2"/>';
+
 var view = new URLSearchParams(location.search).get('view');
 if (view) {
   var frame = window.TrelloPowerUp.iframe();
@@ -184,10 +194,10 @@ if (view) {
     },
     'board-buttons': function () {
       return [
-        { text: 'Time report', callback: function (t) {
+        { icon: icons(REPORT_ICON), text: 'Time report', callback: function (t) {
           return t.modal({ title: 'Time report', url: t.signUrl('./index.html?view=report'), height: 600 });
         } },
-        { text: 'Tracker settings', callback: openSettings }
+        { icon: icons(SETTINGS_ICON), text: 'Tracker settings', callback: openSettings }
       ];
     },
     'show-settings': openSettings
