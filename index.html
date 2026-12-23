@@ -132,6 +132,27 @@ function showSettings(t, box) {
   };
 }
 
+function showCard(t, box) {
+  var btn = document.createElement('button');
+  btn.style.cssText = 'padding:10px 24px;font-size:15px;font-weight:bold;border:0;border-radius:4px;color:#fff;cursor:pointer';
+  box.appendChild(btn);
+  document.body.style.margin = '4px';
+  function draw() {
+    return Promise.all([t.card('id'), t.get('board', 'private', 'mine')]).then(function (r) {
+      var on = r[1] === r[0].id;
+      btn.textContent = on ? 'Off timer' : 'Start timer';
+      btn.style.background = on ? '#c9372c' : '#1f845a';
+      btn.disabled = false;
+    });
+  }
+  btn.onclick = function () {
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+    toggle(t).then(draw, draw);
+  };
+  t.render(draw);
+}
+
 function openSettings(t) {
   return t.popup({ title: 'Tracker settings', url: './index.html?view=settings', height: 230 });
 }
@@ -139,7 +160,7 @@ function openSettings(t) {
 var view = new URLSearchParams(location.search).get('view');
 if (view) {
   var frame = window.TrelloPowerUp.iframe();
-  (view === 'report' ? showReport : showSettings)(frame, document.getElementById('page'));
+  ({ report: showReport, settings: showSettings, card: showCard })[view](frame, document.getElementById('page'));
 } else {
   window.TrelloPowerUp.initialize({
     'card-buttons': function (t) {
@@ -148,6 +169,13 @@ if (view) {
       });
     },
     'card-badges': badge,
+    'card-back-section': function (t) {
+      return {
+        title: 'Team Time Tracker',
+        icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#44546f" stroke-width="2"/><path d="M8 5v3h3" fill="none" stroke="#44546f" stroke-width="2"/></svg>'),
+        content: { type: 'iframe', url: t.signUrl('./index.html?view=card'), height: 60 }
+      };
+    },
     'card-detail-badges': function (t) {
       return badge(t).then(function (list) {
         list.forEach(function (b) { b.title = 'Working now'; });
